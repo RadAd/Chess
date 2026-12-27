@@ -6,7 +6,12 @@
 #include "PrintBoard.h"
 #include "Utils.h"
 
-#include <ctime>
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <thread>
+#include <utility>
+#include <vector>
 
 struct Stats
 {
@@ -79,7 +84,8 @@ Stats GetMoveStats(const Board& b, const Colour c, const int depth, const bool p
 
             for (const auto mp : m)
             {
-                if (b.GetPiece(mp) != PieceDef::empty)
+                const bool fEnPassant = pd.p == Piece::Pawn and mp == b.m_enPassant;
+                if (b.GetPiece(mp) != PieceDef::empty or fEnPassant)
                     ++stats.captures;
                 bool fCastle = false;
                 const Board sb = DoMove(b, p, mp, &fCastle);
@@ -110,11 +116,45 @@ Stats GetMoveStats(const Board& b, const Colour c, const int depth, const bool p
     return stats;
 }
 
-Stats GetMoveStats(const std::tstring& fen, const int depth, const bool print = false)
+// Same result as GetMoveStats, but shares the positions after the first move between threads.
+Stats GetMoveStatsParallel(const Board& b, const Colour c, const int depth)
+{
+    Stats stats = GetMoveStats(b, c, std::min(depth, 0));
+    if (depth <= 0)
+        return stats;
+
+    std::vector<Board> boards;
+    for (const Piece pc : AllPieces)
+        for (const Pos p : b.GetPieces({ c, pc }))
+            for (const Pos mp : GetMoves(b, p))
+                boards.push_back(DoMove(b, p, mp));
+
+    std::vector<Stats> results(boards.size());
+    std::atomic<size_t> next(0);
+    const auto worker = [&]()
+    {
+        for (size_t i = next++; i < boards.size(); i = next++)
+            results[i] = GetMoveStats(boards[i], OtherColour(c), depth - 1);
+    };
+
+    // Leave some cores free for the rest of the system
+    const size_t count = std::min<size_t>(boards.size(), std::max(1u, std::thread::hardware_concurrency() * 3 / 4));
+    std::vector<std::thread> threads;
+    for (size_t i = 0; i < count; ++i)
+        threads.emplace_back(worker);
+    for (std::thread& t : threads)
+        t.join();
+
+    for (const Stats& s : results)
+        stats += s;
+    return stats;
+}
+
+Stats GetMoveStats(const std::tstring& fen, const int depth)
 {
     Colour c = Colour::White;
     Board b = Board::CreateFromFen(fen, c);
-    return GetMoveStats(b, c, depth, print);
+    return GetMoveStatsParallel(b, c, depth);
 }
 
 void test_known_move_stats(const bool print = false)
@@ -136,12 +176,16 @@ void test_known_move_stats(const bool print = false)
 
     if (print)  _tprintf(_T("%5s %8s %8s %8s %8s %10s %8s\n"), _T("Depth"), _T("Moves"), _T("Captures"), _T("Checks"), _T("Castles"), _T("Checkmates"), _T("Time"));
     Stats prevstats = {};
-    //const int depth = 3;
-    for (int depth = 0; depth < 5; ++depth)
+#ifdef _DEBUG
+    const int maxdepth = 3;     // Deeper is too slow in a debug build
+#else
+    const int maxdepth = 5;
+#endif
+    for (int depth = 0; depth < maxdepth; ++depth)
     {
-        const clock_t start = clock();
-        const Stats stats = GetMoveStats(b, Colour::White, depth);
-        const clock_t end = clock();
+        const auto start = std::chrono::steady_clock::now();
+        const Stats stats = GetMoveStatsParallel(b, Colour::White, depth);
+        const auto end = std::chrono::steady_clock::now();
 
         const Stats difftsats = stats - prevstats;
 
@@ -151,7 +195,7 @@ void test_known_move_stats(const bool print = false)
             difftsats.checks,
             difftsats.castles,
             difftsats.checkmates,
-            float(end - start) / CLOCKS_PER_SEC);
+            std::chrono::duration<double>(end - start).count());
         ASSERT_EQUAL(difftsats.moves,       depth_count[depth].moves);
         ASSERT_EQUAL(difftsats.captures,    depth_count[depth].captures);
         ASSERT_EQUAL(difftsats.checks,      depth_count[depth].checks);
@@ -184,7 +228,7 @@ Stats test_peterellisjones_GetMoveStats(const std::tstring& fen, const int depth
     return stats - prev;
 }
 
-void test_peterellisjones()
+void test_peterellisjones1()
 {
     //https://gist.github.com/peterellisjones/8c46c28141c162d1d8a0f0badbc9cff9
     ASSERT_EQUAL(test_peterellisjones_GetMoveStats(_T("r6r/1b2k1bq/8/8/7B/8/8/R3K2R b KQ - 3 2"), 0).moves, 8);
@@ -200,6 +244,10 @@ void test_peterellisjones()
     ASSERT_EQUAL(test_peterellisjones_GetMoveStats(_T("8/8/1k6/2b5/2pP4/8/5K2/8 b - d3 0 1"), 5).moves, 1440467);
     ASSERT_EQUAL(test_peterellisjones_GetMoveStats(_T("5k2/8/8/8/8/8/8/4K2R w K - 0 1"), 5).moves, 661072);
     ASSERT_EQUAL(test_peterellisjones_GetMoveStats(_T("3k4/8/8/8/8/8/8/R3K3 w Q - 0 1"), 5).moves, 803711);
+}
+
+void test_peterellisjones2()
+{
     ASSERT_EQUAL(test_peterellisjones_GetMoveStats(_T("r3k2r/1b4bq/8/8/8/8/7B/R3K2R w KQkq - 0 1"), 3).moves, 1274206);
     ASSERT_EQUAL(test_peterellisjones_GetMoveStats(_T("r3k2r/8/3Q4/8/8/5q2/8/R3K2R b KQkq - 0 1"), 3).moves, 1720476);
     ASSERT_EQUAL(test_peterellisjones_GetMoveStats(_T("2K2r2/4P3/8/8/8/8/8/3k4 w - - 0 1"), 5).moves, 3821001);

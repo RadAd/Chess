@@ -11,7 +11,8 @@
 #include "Utils.h"
 
 void test_known_move_stats(const bool print = false);
-void test_peterellisjones();
+void test_peterellisjones1();
+void test_peterellisjones2();
 
 void print(const Pos p)
 {
@@ -308,20 +309,46 @@ void test()
     test_move_castle_check(Colour::Black, 3, 4);
     test_move_castle_check(Colour::White, 2, 6);
     test_move_castle_check(Colour::Black, 2, 6);
+}
 
-    //test_known_move_stats(true);
-    //test_peterellisjones();
+int TestResult()
+{
+    if (FailureCount() == 0)
+        _tprintf(_T("All tests passed\n"));
+    else
+        _tprintf(_T("%d test(s) FAILED\n"), FailureCount());
+    return FailureCount() == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 
 int _tmain(const int argc, const TCHAR* const argv[])
 {
     _tprintf(_T("Chess\n"));
 
-#ifdef _DEBUG
+    // Run only the named suites: units, perft, fen1, fen2
+    if (argc > 1)
+    {
+        for (int i = 1; i < argc; ++i)
+        {
+            const std::tstring suite = argv[i];
+            if (suite == _T("units"))
+                test();
+            else if (suite == _T("perft"))
+                test_known_move_stats(true);
+            else if (suite == _T("fen1"))
+                test_peterellisjones1();
+            else if (suite == _T("fen2"))
+                test_peterellisjones2();
+            else
+            {
+                _tprintf(_T("Unknown test suite: %s\n"), argv[i]);
+                return EXIT_FAILURE;
+            }
+        }
+        return TestResult();
+    }
+
     test();
-#else
     test_known_move_stats(true);
-#endif
 
     if (false)
     {
@@ -372,5 +399,5 @@ int _tmain(const int argc, const TCHAR* const argv[])
     }
     _tprintf(_T("\n"));
 
-    return EXIT_SUCCESS;
+    return TestResult();
 }

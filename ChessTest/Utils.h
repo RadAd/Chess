@@ -1,14 +1,26 @@
 #pragma once
 
-#if _DEBUG
+#include <tchar.h>
+#include <cstdio>
+
+// Number of failed assertions so far, used for the process exit code.
+inline int& FailureCount()
+{
+    static int count = 0;
+    return count;
+}
+
+// Active in all configurations. Each expression is evaluated exactly once.
+inline void AssertEqual(const long long a, const long long b, const TCHAR* const expr_a, const TCHAR* const expr_b, const TCHAR* const file, const int line)
+{
+    if (a != b)
+    {
+        ++FailureCount();
+        _tprintf(_T("%s(%d): FAILED %s [%lld] == %s [%lld]\n"), file, line, expr_a, a, expr_b, b);
+    }
+}
+
 #define ASSERT_EQUAL(expr_a, expr_b) \
-            (void)(                                                                                     \
-                ((expr_a) == (expr_b)) ||                                                                           \
-                (1 != _CrtDbgReportW(_CRT_ASSERT, _CRT_WIDE(__FILE__), __LINE__, NULL, L"%ls [%d] == %ls [%d]", L#expr_a, expr_a, L#expr_b, expr_b)) || \
-                (_CrtDbgBreak(), 0)                                                                     \
-            )
-#else
-#define ASSERT_EQUAL(expr_a, expr_b)
-#endif
+            AssertEqual(static_cast<long long>(expr_a), static_cast<long long>(expr_b), _T(#expr_a), _T(#expr_b), _T(__FILE__), __LINE__)
 
 inline const TCHAR* BoolStr(const bool b) { return b ? _T("true") : _T("false"); }
