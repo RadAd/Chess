@@ -247,9 +247,8 @@ Board DoMove(const Board& bo, const Pos from, const Pos to, bool* fCastle, const
     return b;
 }
 
-bool IsInCheckMate(const Board& b, const Colour c)
+bool HasMoves(const Board& b, const Colour c)
 {
-    _ASSERTE(IsInCheck(b, c));
     for (const Piece p : AllPieces)
     {
         const PieceDef pd = { c, p };
@@ -258,8 +257,19 @@ bool IsInCheckMate(const Board& b, const Colour c)
         {
             const std::set<Pos> mv = GetMoves(b, p);
             if (!mv.empty())
-                return false;
+                return true;
         }
     }
-    return true;
+    return false;
+}
+
+bool IsInCheckMate(const Board& b, const Colour c)
+{
+    _ASSERTE(IsInCheck(b, c));
+    return !HasMoves(b, c);
+}
+
+bool IsInStalemate(const Board& b, const Colour c)
+{
+    return !IsInCheck(b, c) && !HasMoves(b, c);
 }

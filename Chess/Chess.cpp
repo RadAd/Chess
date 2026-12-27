@@ -199,12 +199,24 @@ private:
     {
         m_colour = colour;
         StatusBar_SetText(m_hStatus, m_colour == Colour::White ? TEXT("White") : TEXT("Black"), 2);
-        StatusBar_SetText(m_hStatus, IsInCheck(m_board, m_colour) ? IsInCheckMate(m_board, m_colour) ? TEXT("Checkmate") : TEXT("Check") : TEXT(""), 3);
+        StatusBar_SetText(m_hStatus, IsInCheck(m_board, m_colour) ? IsInCheckMate(m_board, m_colour) ? TEXT("Checkmate") : TEXT("Check")
+            : IsInStalemate(m_board, m_colour) ? TEXT("Stalemate") : TEXT(""), 3);
+    }
+
+    // Start from a new position, forgetting anything highlighted for the old one
+    void SetBoard(const Board& board, Colour colour)
+    {
+        m_board = board;
+        m_mouse = Pos::none;
+        m_moves.clear();
+        m_threats.clear();
+        SetColour(colour);
+        CHECK_LE(InvalidateRect(*this, nullptr, TRUE));
     }
 
     Board m_board = Board::Create();
     Colour m_colour = Colour::White;
-    Pos m_mouse;
+    Pos m_mouse = Pos::none;
     std::set<Pos> m_moves;
     std::set<Pos> m_threats;
 
@@ -254,7 +266,7 @@ void RootWindow::OnSize(const UINT state, const int cx, const int cy)
     StatusBar_SetParts(m_hStatus, parts_offset, ARRAYSIZE(parts_offset));
     SetColour(m_colour);
 
-    const int width = std::min(cx / Board::Width, cy / Board::Height);
+    const int width = std::min(cx / Board::Width, int(cy - Height(rcStatus)) / Board::Height);
     const int height = width;
     if (width <= 0)
     {   // Too small to draw any pieces
@@ -368,9 +380,7 @@ void RootWindow::OnCommand(int id, HWND hWndCtl, UINT codeNotify)
 
 void RootWindow::OnCommandGameRestart(int id, HWND hWndCtl, UINT codeNotify)
 {
-    m_board = Board::Create();
-    SetColour(Colour::White);
-    CHECK_LE(InvalidateRect(*this, nullptr, TRUE));
+    SetBoard(Board::Create(), Colour::White);
 }
 
 void RootWindow::OnCommandGameFen(int id, HWND hWndCtl, UINT codeNotify)
@@ -380,15 +390,14 @@ void RootWindow::OnCommandGameFen(int id, HWND hWndCtl, UINT codeNotify)
     {
         try
         {
-            m_board = Board::CreateFromFen(fendlg.m_fen, m_colour);
+            Colour colour = Colour::White;
+            const Board board = Board::CreateFromFen(fendlg.m_fen, colour);
+            SetBoard(board, colour);
         }
         catch (const std::invalid_argument&)
         {
             MessageBox(*this, TEXT("This is not a valid FEN position."), TEXT("Chess"), MB_ICONWARNING | MB_OK);
-            return;
         }
-        SetColour(m_colour);
-        CHECK_LE(InvalidateRect(*this, nullptr, TRUE));
     }
 }
 

@@ -324,6 +324,14 @@ void test_fen()
     ASSERT_EQUAL(IsValidFen(_T("8/8/8/8/8/8/8/K6k w - e9 0 1")), false);
 }
 
+void test_game_over(const std::tstring& fen, const bool checkmate, const bool stalemate)
+{
+    Colour c = Colour::None;
+    const Board b = Board::CreateFromFen(fen, c);
+    ASSERT_EQUAL(IsInCheck(b, c) && IsInCheckMate(b, c), checkmate);
+    ASSERT_EQUAL(IsInStalemate(b, c), stalemate);
+}
+
 void test()
 {
     test_moves(Piece::Pawn, 2);
@@ -393,6 +401,11 @@ void test()
     test_castle_rights();
 
     test_fen();
+
+    test_game_over(_T("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"), false, false);
+    test_game_over(_T("7k/5Q2/6K1/8/8/8/8/8 b - - 0 1"), false, true);
+    test_game_over(_T("7k/6Q1/6K1/8/8/8/8/8 b - - 0 1"), true, false);
+    test_game_over(_T("7k/8/6K1/8/8/8/8/7R b - - 0 1"), false, false);  // Check, but Kg8 escapes
 
     test_promotion(Colour::White);
     test_promotion(Colour::Black);

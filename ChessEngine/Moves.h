@@ -20,4 +20,6 @@ inline bool IsInCheck(const Board& b, const Colour c)
     return InCheck;
 }
 
+bool HasMoves(const Board& b, const Colour c);
 bool IsInCheckMate(const Board& b, const Colour c);
+bool IsInStalemate(const Board& b, const Colour c);
