@@ -3,6 +3,7 @@
 #include <cstdlib>
 #include <cstdio>
 #include <ctime>
+#include <stdexcept>
 
 #include "../ChessEngine/Board.h"
 #include "../ChessEngine/Moves.h"
@@ -286,6 +287,43 @@ void test_promotion(const Colour c)
         ASSERT_EQUAL(DoMove(b, from, to, nullptr, p).GetPiece(to) == PieceDef({ c, p }), true);
 }
 
+bool IsValidFen(const std::tstring& fen)
+{
+    Colour c = Colour::None;
+    try
+    {
+        Board::CreateFromFen(fen, c);
+        return c != Colour::None;
+    }
+    catch (const std::invalid_argument&)
+    {
+        ASSERT_EQUAL(c == Colour::None, true);
+        return false;
+    }
+}
+
+void test_fen()
+{
+    // Trailing fields are optional
+    ASSERT_EQUAL(IsValidFen(_T("8/8/8/8/8/8/8/K6k")), true);
+    ASSERT_EQUAL(IsValidFen(_T("8/8/8/8/8/8/8/K6k w")), true);
+    ASSERT_EQUAL(IsValidFen(_T("8/8/8/8/8/8/8/K6k b -")), true);
+    ASSERT_EQUAL(IsValidFen(_T("  rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR  b KQkq e3 0 1 ")), true);
+
+    ASSERT_EQUAL(IsValidFen(_T("")), false);
+    ASSERT_EQUAL(IsValidFen(_T("   ")), false);
+    ASSERT_EQUAL(IsValidFen(_T("hello")), false);
+    ASSERT_EQUAL(IsValidFen(_T("8/8/8/8/8/8/8 w - - 0 1")), false);
+    ASSERT_EQUAL(IsValidFen(_T("8/8/8/8/8/8/8/K6 w - - 0 1")), false);
+    ASSERT_EQUAL(IsValidFen(_T("8/8/8/8/8/8/8/K6k/8 w - - 0 1")), false);
+    ASSERT_EQUAL(IsValidFen(_T("rnbqkbnrr/8/8/8/8/8/8/K7 w - - 0 1")), false);
+    ASSERT_EQUAL(IsValidFen(_T("k71/8/8/8/8/8/8/K7 w - - 0 1")), false);
+    ASSERT_EQUAL(IsValidFen(_T("8/8/8/8/8/8/8/K6k x - - 0 1")), false);
+    ASSERT_EQUAL(IsValidFen(_T("8/8/8/8/8/8/8/K6k w z - 0 1")), false);
+    ASSERT_EQUAL(IsValidFen(_T("8/8/8/8/8/8/8/K6k w - e 0 1")), false);
+    ASSERT_EQUAL(IsValidFen(_T("8/8/8/8/8/8/8/K6k w - e9 0 1")), false);
+}
+
 void test()
 {
     test_moves(Piece::Pawn, 2);
@@ -353,6 +391,8 @@ void test()
     test_move_castle_check(Colour::Black, 2, 6);
 
     test_castle_rights();
+
+    test_fen();
 
     test_promotion(Colour::White);
     test_promotion(Colour::Black);

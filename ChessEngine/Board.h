@@ -65,6 +65,8 @@ public:
     static Board Create();
 
     // https://en.wikipedia.org/wiki/Forsyth%E2%80%93Edwards_Notation
+    // Throws std::invalid_argument if fen is not valid, leaving active unchanged.
+    // Only the piece placement is required, the other fields have defaults.
     static Board CreateFromFen(const std::tstring& fen, Colour& active);
 
     inline static bool Valid(const Pos p)

@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <memory>
 #include <map>
+#include <stdexcept>
 
 #include "../ChessEngine/Board.h"
 #include "../ChessEngine/Moves.h"
@@ -183,6 +184,9 @@ private:
         const int offsetx = (Width(rcClient) - (width * Board::Width)) / 2;
         const int offsety = (Height(rcClient) - (height * Board::Height)) / 2;
 
+        if (width <= 0)
+            return Pos::none;
+
         if ((x - offsetx) < 0)
             x -= width;
         if ((y - offsety) < 0)
@@ -252,6 +256,11 @@ void RootWindow::OnSize(const UINT state, const int cx, const int cy)
 
     const int width = std::min(cx / Board::Width, cy / Board::Height);
     const int height = width;
+    if (width <= 0)
+    {   // Too small to draw any pieces
+        CHECK_LE(InvalidateRect(*this, nullptr, TRUE));
+        return;
+    }
 
     const Gdiplus::PixelFormat pf = m_bmp->GetPixelFormat();
     Gdiplus::Bitmap tmpbmp(width * 6, height * 2, pf);
@@ -271,7 +280,8 @@ void RootWindow::OnSize(const UINT state, const int cx, const int cy)
         {
             std::unique_ptr<Gdiplus::Bitmap> subbmp(tmpbmp.Clone(x * width, y * height, width, height, pf));
             _ASSERTE(subbmp);
-            m_cbmp[{ c, p }].reset(new Gdiplus::CachedBitmap(subbmp.get(), &g));
+            if (subbmp)
+                m_cbmp[{ c, p }].reset(new Gdiplus::CachedBitmap(subbmp.get(), &g));
             --x;
         }
         ++y;
@@ -299,7 +309,7 @@ void RootWindow::OnMouseMove(int x, int y, UINT keyFlags)
     }
     else
     {
-        if (Board::Valid(p))
+        if (Board::Valid(p) && m_board.GetPiece(m_mouse) != PieceDef::empty)
         {
             const Board nb = DoMove(m_board, m_mouse, p);
             m_threats = GetThreats(nb, p);
@@ -324,7 +334,8 @@ void RootWindow::OnLButtonUp(int x, int y, UINT keyFlags)
     if (GetCapture() == *this)
     {
         const Pos p = GetBoardPos(x, y);
-        if (m_mouse != p && (keyFlags & MK_CONTROL || m_moves.find(p) != m_moves.end()))
+        if (m_mouse != p && Board::Valid(p) && m_board.GetPiece(m_mouse) != PieceDef::empty
+            && (keyFlags & MK_CONTROL || m_moves.find(p) != m_moves.end()))
         {
             m_board = DoMove(m_board, m_mouse, p);
             SetColour(OtherColour(m_colour));
@@ -367,7 +378,15 @@ void RootWindow::OnCommandGameFen(int id, HWND hWndCtl, UINT codeNotify)
     FenDlg fendlg;
     if (fendlg.DoModal(*this) == IDOK)
     {
-        m_board = Board::CreateFromFen(fendlg.m_fen, m_colour);
+        try
+        {
+            m_board = Board::CreateFromFen(fendlg.m_fen, m_colour);
+        }
+        catch (const std::invalid_argument&)
+        {
+            MessageBox(*this, TEXT("This is not a valid FEN position."), TEXT("Chess"), MB_ICONWARNING | MB_OK);
+            return;
+        }
         SetColour(m_colour);
         CHECK_LE(InvalidateRect(*this, nullptr, TRUE));
     }

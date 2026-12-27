@@ -2,6 +2,9 @@
 
 #include <tchar.h>
 
+#include <sstream>
+#include <stdexcept>
+
 #include "MathUtils.h"
 
 const PieceDef PieceDef::empty = { Colour::None, Piece::None };
@@ -33,11 +36,16 @@ Board Board::CreateFromFen(const std::tstring& fen, Colour& active)
 {
     Board b;
 
-    std::tstring::const_iterator it = fen.begin();
+    std::tstring placement;
+    std::tstring colour = _T("w");
+    std::tstring castling = _T("-");
+    std::tstring enPassant = _T("-");
+    // The halfmove clock and fullmove number are not used
+    std::basic_istringstream<TCHAR>(fen) >> placement >> colour >> castling >> enPassant;
+
     Pos p = { 0, 0 };
-    while (it != fen.end() && *it != _T(' '))
+    for (const TCHAR c : placement)
     {
-        const TCHAR c = *it++;
         PieceDef pd = PieceDef::empty;
         switch (c)
         {
@@ -53,71 +61,55 @@ Board Board::CreateFromFen(const std::tstring& fen, Colour& active)
         case _T('B'): pd.c = Colour::White; pd.p = Piece::Bishop; break;
         case _T('Q'): pd.c = Colour::White; pd.p = Piece::Queen; break;
         case _T('K'): pd.c = Colour::White; pd.p = Piece::King; break;
-        case _T('/'): _ASSERT(p.x == 8); p.x = 0; ++p.y; break;
+        case _T('/'):
+            if (p.x != Width || p.y >= Height - 1)
+                throw std::invalid_argument("FEN: wrong number of squares in a rank or too many ranks");
+            p.x = 0;
+            ++p.y;
+            break;
         case _T('1'): case _T('2'): case _T('3'): case _T('4'): case _T('5'): case _T('6'): case _T('7'): case _T('8'): p.x += (c - _T('0')); break;
-        default: _ASSERT(false); break;
+        default: throw std::invalid_argument("FEN: unknown piece");
         }
 
         if (pd != PieceDef::empty)
         {
+            if (!Valid(p))
+                throw std::invalid_argument("FEN: too many squares in a rank");
             b.SetPiece(p, pd);
             ++p.x;
         }
+        if (p.x > Width)
+            throw std::invalid_argument("FEN: too many squares in a rank");
     }
+    if (p != Pos({ Width, Height - 1 }))
+        throw std::invalid_argument("FEN: board is incomplete");
 
-    while (it != fen.end() && *it == _T(' '))
-        it++;
+    if (colour != _T("w") && colour != _T("b"))
+        throw std::invalid_argument("FEN: unknown active colour");
 
-    active = it == fen.end() || *it++ == _T('w') ? Colour::White : Colour::Black;
-
-    while (it != fen.end() && *it == _T(' '))
-        it++;
-
-    // Castling state
-    while (it != fen.end() && *it != _T(' '))
+    if (castling != _T("-"))
     {
-        switch (*it++)
+        for (const TCHAR c : castling)
         {
-        case _T('K'): b.m_castling |= CastlingRight(Colour::White, true); break;
-        case _T('Q'): b.m_castling |= CastlingRight(Colour::White, false); break;
-        case _T('k'): b.m_castling |= CastlingRight(Colour::Black, true); break;
-        case _T('q'): b.m_castling |= CastlingRight(Colour::Black, false); break;
+            switch (c)
+            {
+            case _T('K'): b.m_castling |= CastlingRight(Colour::White, true); break;
+            case _T('Q'): b.m_castling |= CastlingRight(Colour::White, false); break;
+            case _T('k'): b.m_castling |= CastlingRight(Colour::Black, true); break;
+            case _T('q'): b.m_castling |= CastlingRight(Colour::Black, false); break;
+            default: throw std::invalid_argument("FEN: unknown castling availability");
+            }
         }
     }
 
-    while (it != fen.end() && *it == _T(' '))
-        it++;
-
-    // En passant
-    if (*it == _T('-'))
+    if (enPassant != _T("-"))
     {
-        ++it;
-        b.m_enPassant = Pos::none;
+        if (enPassant.size() != 2 || enPassant[0] < _T('a') || enPassant[0] > _T('h') || (enPassant[1] != _T('3') && enPassant[1] != _T('6')))
+            throw std::invalid_argument("FEN: invalid en passant square");
+        b.m_enPassant = Pos({ enPassant[0] - _T('a'), Height - (enPassant[1] - _T('0')) });
     }
-    else
-    {
-        b.m_enPassant.x = *it - 'a';
-        ++it;
-        b.m_enPassant.y = 8 - (*it - '0');
-        ++it;
-    }
-    _ASSERT(*it == _T(' '));
 
-    while (it != fen.end() && *it == _T(' '))
-        it++;
-
-    // TODO Halfmove clock
-    while (it != fen.end() && *it != _T(' '))
-        ++it;
-
-    while (it != fen.end() && *it == _T(' '))
-        it++;
-
-    // TODO Fullmove number
-    while (it != fen.end() && *it != _T(' '))
-        ++it;
-
-    _ASSERT(it == fen.end());
+    active = colour == _T("w") ? Colour::White : Colour::Black;
 
     return b;
 }
