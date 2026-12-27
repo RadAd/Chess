@@ -103,17 +103,18 @@ std::set<Pos> GetMoves(const Board& b, const Pos p, const bool DoCheckCheck)
             const int row = pd.c == Colour::White ? Board::Height - 1 : 0;
             if (p == Pos({ 4, row }) && (!DoCheckCheck || !IsInCheck(b, pd.c)))
             {
-                bool c1 = IsInCheck(DoMove(b, p, p + Pos({ -1, 0 })), pd.c);
-                if (b.GetPiece(Pos({ 0, row })) == PieceDef({ pd.c, Piece::Rook })
+                if ((b.m_castling & Board::CastlingRight(pd.c, false))
+                    && b.GetPiece(Pos({ 0, row })) == PieceDef({ pd.c, Piece::Rook })
                     && b.GetPiece(Pos({ 1, row })) == PieceDef::empty
                     && b.GetPiece(Pos({ 2, row })) == PieceDef::empty
                     && b.GetPiece(Pos({ 3, row })) == PieceDef::empty
-                    && (!DoCheckCheck || !IsInCheck(DoMove(b, p, p + Pos({ -1, 0 })), pd.c))) // TODO AND hasn't moved
+                    && (!DoCheckCheck || !IsInCheck(DoMove(b, p, p + Pos({ -1, 0 })), pd.c)))
                     InsertIf(m, b, p, p + Pos({ -2, 0 }), Colour::None, DoCheckCheck);
-                if (b.GetPiece(Pos({ Board::Width - 1, row })) == PieceDef({ pd.c, Piece::Rook })
+                if ((b.m_castling & Board::CastlingRight(pd.c, true))
+                    && b.GetPiece(Pos({ Board::Width - 1, row })) == PieceDef({ pd.c, Piece::Rook })
                     && b.GetPiece(Pos({ 5, row })) == PieceDef::empty
                     && b.GetPiece(Pos({ 6, row })) == PieceDef::empty
-                    && (!DoCheckCheck || !IsInCheck(DoMove(b, p, p + Pos({ 1, 0 })), pd.c))) // TODO AND hasn't moved
+                    && (!DoCheckCheck || !IsInCheck(DoMove(b, p, p + Pos({ 1, 0 })), pd.c)))
                     InsertIf(m, b, p, p + Pos({ 2, 0 }), Colour::None, DoCheckCheck);
             }
         }
@@ -181,8 +182,15 @@ std::set<Pos> GetCheckThreats(const Board& b, const Colour c)
     return threats;
 }
 
-Board DoMove(const Board& bo, const Pos from, const Pos to, bool* fCastle)
+bool IsPromotion(const Board& b, const Pos from, const Pos to)
 {
+    const PieceDef pd = b.GetPiece(from);
+    return pd.p == Piece::Pawn && to.y == (pd.c == Colour::White ? 0 : Board::Height - 1);
+}
+
+Board DoMove(const Board& bo, const Pos from, const Pos to, bool* fCastle, const Piece promotion)
+{
+    _ASSERT(promotion != Piece::Pawn && promotion != Piece::King && promotion != Piece::None);
     _ASSERT(Board::Valid(from));
     _ASSERT(Board::Valid(to));
     Board b = bo;
@@ -190,7 +198,20 @@ Board DoMove(const Board& bo, const Pos from, const Pos to, bool* fCastle)
     const PieceDef pd = b.GetPiece(from);
     _ASSERT(pd != PieceDef::empty);
     b.SetPiece(from, PieceDef::empty);
-    b.SetPiece(to, pd);
+    b.SetPiece(to, IsPromotion(bo, from, to) ? PieceDef({ pd.c, promotion }) : pd);
+
+    // Moving a king or rook, or capturing a rook, removes the right to castle
+    for (const Colour c : { Colour::Black, Colour::White })
+    {
+        const int home = c == Colour::White ? Board::Height - 1 : 0;
+        const Pos king = { 4, home };
+        for (const bool kingside : { false, true })
+        {
+            const Pos rook = { kingside ? Board::Width - 1 : 0, home };
+            if (from == king || to == king || from == rook || to == rook)
+                b.m_castling &= ~Board::CastlingRight(c, kingside);
+        }
+    }
 
     const int row = pd.c == Colour::White ? Board::Height - 1 : 0;
     const int dir = pd.c == Colour::White ? -1 : 1;

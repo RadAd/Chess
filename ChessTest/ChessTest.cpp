@@ -205,6 +205,7 @@ void test_move_castle(const Colour c, const bool print = false)
     b.SetPiece(p, { c, Piece::King });
     b.SetPiece(Pos({ 0, row }), { c, Piece::Rook });
     b.SetPiece(Pos({ Board::Width - 1, row }), { c, Piece::Rook });
+    b.m_castling = Board::AllCastling;
 
     const std::set<Pos> m = GetMoves(b, p);
     if (print) PrintBoard(b, p, m);
@@ -237,11 +238,52 @@ void test_move_castle_check(const Colour c, const int col, const int moves, cons
     b.SetPiece(p, { c, Piece::King });
     b.SetPiece(Pos({ 0, row }), { c, Piece::Rook });
     b.SetPiece(Pos({ Board::Width - 1, row }), { c, Piece::Rook });
+    b.m_castling = Board::AllCastling;
     b.SetPiece(Pos({ col, 4 }), { OtherColour(c), Piece::Rook });
 
     const std::set<Pos> m = GetMoves(b, p);
     if (print) PrintBoard(b, p, m);
     ASSERT_EQUAL(m.size(), moves);
+}
+
+void test_castle_rights()
+{
+    Colour c = Colour::None;
+    const Pos wk = { 4, 7 };
+    const Pos bk = { 4, 0 };
+
+    const Board b = Board::CreateFromFen(_T("r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1"), c);
+    ASSERT_EQUAL(GetMoves(b, wk).size(), 7);
+    ASSERT_EQUAL(GetMoves(b, bk).size(), 7);
+    ASSERT_EQUAL(GetMoves(Board::CreateFromFen(_T("r3k2r/8/8/8/8/8/8/R3K2R w - - 0 1"), c), wk).size(), 5);
+    ASSERT_EQUAL(GetMoves(Board::CreateFromFen(_T("r3k2r/8/8/8/8/8/8/R3K2R w Kq - 0 1"), c), wk).count({ 6, 7 }), 1);
+    ASSERT_EQUAL(GetMoves(Board::CreateFromFen(_T("r3k2r/8/8/8/8/8/8/R3K2R w Kq - 0 1"), c), wk).count({ 2, 7 }), 0);
+
+    // King moves away and back
+    const Board k = DoMove(DoMove(b, wk, { 4, 6 }), { 4, 6 }, wk);
+    ASSERT_EQUAL(GetMoves(k, wk).size(), 5);
+    ASSERT_EQUAL(GetMoves(k, bk).size(), 7);
+
+    // Rook moves away and back
+    const Board r = DoMove(DoMove(b, { 7, 7 }, { 7, 6 }), { 7, 6 }, { 7, 7 });
+    ASSERT_EQUAL(GetMoves(r, wk).count({ 6, 7 }), 0);
+    ASSERT_EQUAL(GetMoves(r, wk).count({ 2, 7 }), 1);
+
+    // Rook is captured, and both sides lose the right on that side
+    const Board x = DoMove(b, { 0, 7 }, { 0, 0 });
+    ASSERT_EQUAL(x.m_castling, Board::CastlingRight(Colour::White, true) | Board::CastlingRight(Colour::Black, true));
+}
+
+void test_promotion(const Colour c)
+{
+    Board b;
+    const Pos from = { 1, c == Colour::White ? 1 : 6 };
+    const Pos to = { 1, c == Colour::White ? 0 : 7 };
+    b.SetPiece(from, { c, Piece::Pawn });
+    ASSERT_EQUAL(IsPromotion(b, from, to), true);
+    ASSERT_EQUAL(DoMove(b, from, to).GetPiece(to) == PieceDef({ c, Piece::Queen }), true);
+    for (const Piece p : PromotionPieces)
+        ASSERT_EQUAL(DoMove(b, from, to, nullptr, p).GetPiece(to) == PieceDef({ c, p }), true);
 }
 
 void test()
@@ -309,6 +351,11 @@ void test()
     test_move_castle_check(Colour::Black, 3, 4);
     test_move_castle_check(Colour::White, 2, 6);
     test_move_castle_check(Colour::Black, 2, 6);
+
+    test_castle_rights();
+
+    test_promotion(Colour::White);
+    test_promotion(Colour::Black);
 }
 
 int TestResult()
@@ -349,6 +396,10 @@ int _tmain(const int argc, const TCHAR* const argv[])
 
     test();
     test_known_move_stats(true);
+#ifndef _DEBUG  // Too slow in a debug build
+    test_peterellisjones1();
+    test_peterellisjones2();
+#endif
 
     if (false)
     {

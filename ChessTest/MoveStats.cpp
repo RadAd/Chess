@@ -70,7 +70,6 @@ Stats GetMoveStats(const Board& b, const Colour c, const int depth, const bool p
         for (const auto p : ps)
         {
             const std::set<Pos> m = GetMoves(b, p);
-            stats.moves += m.size();
 
             if (print and depth == 0 and !m.empty())
             {
@@ -84,30 +83,38 @@ Stats GetMoveStats(const Board& b, const Colour c, const int depth, const bool p
 
             for (const auto mp : m)
             {
-                const bool fEnPassant = pd.p == Piece::Pawn and mp == b.m_enPassant;
-                if (b.GetPiece(mp) != PieceDef::empty or fEnPassant)
-                    ++stats.captures;
-                bool fCastle = false;
-                const Board sb = DoMove(b, p, mp, &fCastle);
-                if (fCastle)
-                    ++stats.castles;
-
-                if (IsInCheck(sb, otherc))
+                const bool fPromotion = IsPromotion(b, p, mp);
+                for (const Piece promotion : PromotionPieces)
                 {
-                    ++stats.checks;
-                    if (IsInCheckMate(sb, otherc))
-                        ++stats.checkmates;
-                }
+                    ++stats.moves;
+                    const bool fEnPassant = pd.p == Piece::Pawn and mp == b.m_enPassant;
+                    if (b.GetPiece(mp) != PieceDef::empty or fEnPassant)
+                        ++stats.captures;
+                    bool fCastle = false;
+                    const Board sb = DoMove(b, p, mp, &fCastle, promotion);
+                    if (fCastle)
+                        ++stats.castles;
 
-                if (depth > 0)
-                {
-                    const Stats thisstats = GetMoveStats(sb, otherc, depth - 1, print);
-                    if (print and depth == 1)
+                    if (IsInCheck(sb, otherc))
                     {
-                        PrintBoard(sb);
-                        _tprintf(_T("  moves %zu, captures %zu\n"), thisstats.moves, thisstats.captures);
+                        ++stats.checks;
+                        if (IsInCheckMate(sb, otherc))
+                            ++stats.checkmates;
                     }
-                    stats += thisstats;
+
+                    if (depth > 0)
+                    {
+                        const Stats thisstats = GetMoveStats(sb, otherc, depth - 1, print);
+                        if (print and depth == 1)
+                        {
+                            PrintBoard(sb);
+                            _tprintf(_T("  moves %zu, captures %zu\n"), thisstats.moves, thisstats.captures);
+                        }
+                        stats += thisstats;
+                    }
+
+                    if (!fPromotion)
+                        break;  // Only a promotion has a choice of piece
                 }
             }
         }
@@ -116,25 +123,37 @@ Stats GetMoveStats(const Board& b, const Colour c, const int depth, const bool p
     return stats;
 }
 
-// Same result as GetMoveStats, but shares the positions after the first move between threads.
-Stats GetMoveStatsParallel(const Board& b, const Colour c, const int depth)
+// Same result as GetMoveStats, but shares the positions after the first few moves between threads.
+Stats GetMoveStatsParallel(const Board& b, Colour c, int depth)
 {
-    Stats stats = GetMoveStats(b, c, std::min(depth, 0));
-    if (depth <= 0)
-        return stats;
-
-    std::vector<Board> boards;
-    for (const Piece pc : AllPieces)
-        for (const Pos p : b.GetPieces({ c, pc }))
-            for (const Pos mp : GetMoves(b, p))
-                boards.push_back(DoMove(b, p, mp));
+    Stats stats = {};
+    std::vector<Board> boards = { b };
+    for (; depth > 0 and !boards.empty() and boards.size() < 256; --depth)
+    {
+        std::vector<Board> nextboards;
+        for (const Board& cb : boards)
+        {
+            stats += GetMoveStats(cb, c, 0);
+            for (const Piece pc : AllPieces)
+                for (const Pos p : cb.GetPieces({ c, pc }))
+                    for (const Pos mp : GetMoves(cb, p))
+                        for (const Piece promotion : PromotionPieces)
+                        {
+                            nextboards.push_back(DoMove(cb, p, mp, nullptr, promotion));
+                            if (!IsPromotion(cb, p, mp))
+                                break;
+                        }
+        }
+        boards.swap(nextboards);
+        c = OtherColour(c);
+    }
 
     std::vector<Stats> results(boards.size());
     std::atomic<size_t> next(0);
     const auto worker = [&]()
     {
         for (size_t i = next++; i < boards.size(); i = next++)
-            results[i] = GetMoveStats(boards[i], OtherColour(c), depth - 1);
+            results[i] = GetMoveStats(boards[i], c, depth);
     };
 
     // Leave some cores free for the rest of the system
@@ -236,11 +255,11 @@ void test_peterellisjones1()
     ASSERT_EQUAL(test_peterellisjones_GetMoveStats(_T("r1bqkbnr/pppppppp/n7/8/8/P7/1PPPPPPP/RNBQKBNR w KQkq - 2 2"), 0).moves, 19);
     ASSERT_EQUAL(test_peterellisjones_GetMoveStats(_T("r3k2r/p1pp1pb1/bn2Qnp1/2qPN3/1p2P3/2N5/PPPBBPPP/R3K2R b KQkq - 3 2"), 0).moves, 5);
     ASSERT_EQUAL(test_peterellisjones_GetMoveStats(_T("2kr3r/p1ppqpb1/bn2Qnp1/3PN3/1p2P3/2N5/PPPBBPPP/R3K2R b KQ - 3 2"), 0).moves, 44);
-    //ASSERT_EQUAL(test_peterellisjones_GetMoveStats(_T("rnb2k1r/pp1Pbppp/2p5/q7/2B5/8/PPPQNnPP/RNB1K2R w KQ - 3 9"), 0).moves, 39);
+    ASSERT_EQUAL(test_peterellisjones_GetMoveStats(_T("rnb2k1r/pp1Pbppp/2p5/q7/2B5/8/PPPQNnPP/RNB1K2R w KQ - 3 9"), 0).moves, 39);
     ASSERT_EQUAL(test_peterellisjones_GetMoveStats(_T("2r5/3pk3/8/2P5/8/2K5/8/8 w - - 5 4"), 0).moves, 9);
-    //ASSERT_EQUAL(test_peterellisjones_GetMoveStats(_T("rnbq1k1r/pp1Pbppp/2p5/8/2B5/8/PPP1NnPP/RNBQK2R w KQ - 1 8"), 2).moves, 62379);
+    ASSERT_EQUAL(test_peterellisjones_GetMoveStats(_T("rnbq1k1r/pp1Pbppp/2p5/8/2B5/8/PPP1NnPP/RNBQK2R w KQ - 1 8"), 2).moves, 62379);
     ASSERT_EQUAL(test_peterellisjones_GetMoveStats(_T("r4rk1/1pp1qppp/p1np1n2/2b1p1B1/2B1P1b1/P1NP1N2/1PP1QPPP/R4RK1 w - - 0 10"), 2).moves, 89890);
-    //ASSERT_EQUAL(test_peterellisjones_GetMoveStats(_T("3k4/3p4/8/K1P4r/8/8/8/8 b - - 0 1"), 5).moves, 1134888);
+    ASSERT_EQUAL(test_peterellisjones_GetMoveStats(_T("3k4/3p4/8/K1P4r/8/8/8/8 b - - 0 1"), 5).moves, 1134888);
     ASSERT_EQUAL(test_peterellisjones_GetMoveStats(_T("8/8/1k6/2b5/2pP4/8/5K2/8 b - d3 0 1"), 5).moves, 1440467);
     ASSERT_EQUAL(test_peterellisjones_GetMoveStats(_T("5k2/8/8/8/8/8/8/4K2R w K - 0 1"), 5).moves, 661072);
     ASSERT_EQUAL(test_peterellisjones_GetMoveStats(_T("3k4/8/8/8/8/8/8/R3K3 w Q - 0 1"), 5).moves, 803711);

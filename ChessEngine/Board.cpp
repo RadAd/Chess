@@ -23,6 +23,8 @@ Board Board::Create()
         ++x;
     }
 
+    b.m_castling = AllCastling;
+
     return b;
 }
 
@@ -71,9 +73,17 @@ Board Board::CreateFromFen(const std::tstring& fen, Colour& active)
     while (it != fen.end() && *it == _T(' '))
         it++;
 
-    // TODO Castling state
+    // Castling state
     while (it != fen.end() && *it != _T(' '))
-        ++it;
+    {
+        switch (*it++)
+        {
+        case _T('K'): b.m_castling |= CastlingRight(Colour::White, true); break;
+        case _T('Q'): b.m_castling |= CastlingRight(Colour::White, false); break;
+        case _T('k'): b.m_castling |= CastlingRight(Colour::Black, true); break;
+        case _T('q'): b.m_castling |= CastlingRight(Colour::Black, false); break;
+        }
+    }
 
     while (it != fen.end() && *it == _T(' '))
         it++;

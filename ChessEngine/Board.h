@@ -78,11 +78,15 @@ public:
 
     bool operator==(const Board& other) const
     {
-        return m_pieces == other.m_pieces && m_enPassant == other.m_enPassant;
+        return m_pieces == other.m_pieces && m_enPassant == other.m_enPassant && m_castling == other.m_castling;
     }
     bool operator<(const Board& other) const
     {
-        return m_pieces == other.m_pieces ? m_enPassant < other.m_enPassant : m_pieces < other.m_pieces;
+        if (m_pieces != other.m_pieces)
+            return m_pieces < other.m_pieces;
+        if (m_enPassant != other.m_enPassant)
+            return m_enPassant < other.m_enPassant;
+        return m_castling < other.m_castling;
     }
 
     PieceDef GetPiece(const Pos p) const;
@@ -92,6 +96,15 @@ public:
     std::set<Pos> GetPieces(const PieceDef pd) const;
 
     Pos m_enPassant = Pos::none;    // The tile skipped over
+
+    // Castling is still allowed only while neither the king nor that rook has moved
+    static const int AllCastling = 0xF;
+    inline static int CastlingRight(const Colour c, const bool kingside)
+    {
+        _ASSERTE(c != Colour::None);
+        return 1 << (int(c) * 2 + (kingside ? 1 : 0));
+    }
+    int m_castling = 0;     // Combination of CastlingRight
 
 private:
     static const int Size = Width * Height;
